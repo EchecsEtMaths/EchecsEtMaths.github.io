@@ -477,7 +477,7 @@ function vueSolo() {
                 ${cag !== null ? `<span class="badge ${cag < 0 ? "neg" : "pos"}">Cagnotte : ${cag >= 0 ? "+" : ""}${fmtEur(cag)}</span>` : ""}</div>
                 <div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-size:24px;font-weight:700">${fmtEur(depense)}</span>
                 <span class="muted" style="font-size:13px">${prevu !== null ? "Prévu : " + fmtEur(prevu) : "Sans budget fixe"}</span></div>
-                ${prevu !== null ? `<div class="track"><div class="fill ${depense > prevu ? "over" : ""}" style="width:${pct}%"></div></div>` : ""}
+                ${prevu !== null ? `<div class="track"><div class="fill ${depense > prevu ? (cat.id === "economies" ? "over-positive" : "over") : ""}" style="width:${pct}%"></div></div>` : ""}
                 ${
                   lignes.length
                     ? `<ul class="mini">${lignes.map((e) => `<li><span><strong>${esc(e.label)}</strong><br><small class="muted">${jourSemaine(e.date)} ${e.isCommon ? '<span class="badge">Commun</span>' : ""}</small></span><strong>${fmtEur(Engine.share(db, e, user))}</strong></li>`).join("")}</ul>`
