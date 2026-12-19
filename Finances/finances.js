@@ -299,28 +299,44 @@ const Engine = {
 function lineChart(series, lines) {
   const W = 520,
     H = 220,
-    L = 50,
+    L = 62,
     R = 20,
     T = 18,
     B = 32,
     pw = W - L - R,
-    ph = H - T - B;
-  const max =
-    Math.max(100, ...series.flatMap((p) => lines.map((l) => p[l.key]))) * 1.12;
-  const x = (i) =>
-      series.length < 2 ? L + pw / 2 : L + (i / (series.length - 1)) * pw,
+    ph = H - T - B,
+    n = series.length;
+  // Paliers ronds : pas de 1, 2 ou 5 × 10^k (ex. 500, 1 000, 2 000, 5 000), environ 4 à 5 paliers
+  const brut = Math.max(
+    100,
+    ...series.flatMap((p) => lines.map((l) => p[l.key])),
+  );
+  const unite = 10 ** Math.floor(Math.log10(brut / 4));
+  const pas = [1, 2, 5, 10].map((k) => k * unite).find((v) => brut / v <= 5);
+  const max = Math.ceil(brut / pas) * pas;
+  const x = (i) => (n < 2 ? L + pw / 2 : L + (i / (n - 1)) * pw),
     y = (v) => T + ph - (v / max) * ph;
   let g = "";
-  for (let k = 0; k <= 4; k++) {
-    const v = (max / 4) * k;
-    g += `<line x1="${L}" y1="${y(v)}" x2="${W - R}" y2="${y(v)}" stroke="currentColor" stroke-opacity=".12" stroke-dasharray="4 4"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="currentColor" opacity=".65">${Math.round(v)}€</text>`;
+  for (let v = 0; v <= max + 1e-9; v += pas) {
+    g +=
+      `<line x1="${L}" y1="${y(v)}" x2="${W - R}" y2="${y(v)}" stroke="currentColor" stroke-opacity=".12" stroke-dasharray="4 4"/>` +
+      `<text x="${L - 8}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="currentColor" opacity=".65">${v.toLocaleString("fr-FR")} €</text>`;
   }
+  // Étiquettes de mois : une sur k pour ne jamais se chevaucher, en partant du mois le plus récent
+  const every = Math.max(1, Math.ceil(48 / (n < 2 ? 48 : pw / (n - 1)))),
+    court = (m) =>
+      new Date(+m.slice(0, 4), +m.slice(5) - 1, 1).toLocaleDateString("fr-FR", {
+        month: "short",
+        year: "2-digit",
+      });
   g += series
-    .map(
-      (p, i) =>
-        `<text x="${x(i)}" y="${H - 8}" text-anchor="middle" font-size="11" fill="currentColor" opacity=".75">${p.month}</text>`,
+    .map((p, i) =>
+      (n - 1 - i) % every === 0
+        ? `<text x="${x(i)}" y="${H - 8}" text-anchor="middle" font-size="11" fill="currentColor" opacity=".75">${court(p.month)}</text>`
+        : "",
     )
     .join("");
+  const r = n > 18 ? 3 : 4.5;
   g += lines
     .map(
       (l) =>
@@ -328,7 +344,7 @@ function lineChart(series, lines) {
         series
           .map(
             (p, i) =>
-              `<circle cx="${x(i)}" cy="${y(p[l.key])}" r="4.5" fill="${l.color}"><title>${l.label} (${p.month}) : ${fmtEur(p[l.key])}</title></circle>`,
+              `<circle cx="${x(i)}" cy="${y(p[l.key])}" r="${r}" fill="${l.color}"><title>${l.label} (${titreMois(p.month)}) : ${fmtEur(p[l.key])}</title></circle>`,
           )
           .join(""),
     )
