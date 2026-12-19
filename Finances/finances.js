@@ -296,6 +296,22 @@ const Engine = {
 };
 
 /* ===================== Graphique SVG ===================== */
+// Paliers ronds : pas de 1, 2 ou 5 × 10^k (ex. 500, 1 000, 2 000), environ 4 à 5 paliers
+function paliers(brut) {
+  const unite = 10 ** Math.floor(Math.log10(brut / 4));
+  const pas = [1, 2, 5, 10].map((k) => k * unite).find((v) => brut / v <= 5);
+  return { max: Math.ceil(brut / pas) * pas, pas };
+}
+function grilleY(max, pas, x1, x2, y) {
+  let g = "";
+  for (let v = 0; v <= max + 1e-9; v += pas) {
+    g +=
+      `<line x1="${x1}" y1="${y(v)}" x2="${x2}" y2="${y(v)}" stroke="currentColor" stroke-opacity=".12" stroke-dasharray="4 4"/>` +
+      `<text x="${x1 - 8}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="currentColor" opacity=".65">${v.toLocaleString("fr-FR")} €</text>`;
+  }
+  return g;
+}
+
 function lineChart(series, lines) {
   const W = 520,
     H = 220,
@@ -306,22 +322,12 @@ function lineChart(series, lines) {
     pw = W - L - R,
     ph = H - T - B,
     n = series.length;
-  // Paliers ronds : pas de 1, 2 ou 5 × 10^k (ex. 500, 1 000, 2 000, 5 000), environ 4 à 5 paliers
-  const brut = Math.max(
-    100,
-    ...series.flatMap((p) => lines.map((l) => p[l.key])),
+  const { max, pas } = paliers(
+    Math.max(100, ...series.flatMap((p) => lines.map((l) => p[l.key]))),
   );
-  const unite = 10 ** Math.floor(Math.log10(brut / 4));
-  const pas = [1, 2, 5, 10].map((k) => k * unite).find((v) => brut / v <= 5);
-  const max = Math.ceil(brut / pas) * pas;
   const x = (i) => (n < 2 ? L + pw / 2 : L + (i / (n - 1)) * pw),
     y = (v) => T + ph - (v / max) * ph;
-  let g = "";
-  for (let v = 0; v <= max + 1e-9; v += pas) {
-    g +=
-      `<line x1="${L}" y1="${y(v)}" x2="${W - R}" y2="${y(v)}" stroke="currentColor" stroke-opacity=".12" stroke-dasharray="4 4"/>` +
-      `<text x="${L - 8}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="currentColor" opacity=".65">${v.toLocaleString("fr-FR")} €</text>`;
-  }
+  let g = grilleY(max, pas, L, W - R, y);
   // Étiquettes de mois : une sur k pour ne jamais se chevaucher, en partant du mois le plus récent
   const every = Math.max(1, Math.ceil(48 / (n < 2 ? 48 : pw / (n - 1)))),
     court = (m) =>
@@ -350,6 +356,48 @@ function lineChart(series, lines) {
     )
     .join("");
   return `<div class="chart"><svg viewBox="0 0 ${W} ${H}">${g}</svg><div class="legend">${lines.map((l) => `<span><i style="background:${l.color}"></i>${l.label}</span>`).join("")}</div></div>`;
+}
+
+// Dépenses par jour du mois affiché : barres empilées selon qui a payé
+function dayChart(db, month) {
+  const W = 520,
+    H = 220,
+    L = 62,
+    R = 20,
+    T = 18,
+    B = 32,
+    pw = W - L - R,
+    ph = H - T - B;
+  const n = new Date(+month.slice(0, 4), +month.slice(5), 0).getDate(),
+    jours = Array.from({ length: n }, () => ({ Madame: 0, Monsieur: 0 }));
+  db.expenses
+    .filter((e) => e.date.startsWith(month))
+    .forEach((e) => {
+      const j = jours[+e.date.slice(8, 10) - 1];
+      if (j && j[e.payer] !== undefined) j[e.payer] += e.amount;
+    });
+  const { max, pas } = paliers(
+    Math.max(100, ...jours.map((j) => j.Madame + j.Monsieur)),
+  );
+  const y = (v) => T + ph - (v / max) * ph,
+    pas_x = pw / n,
+    bw = Math.max(3, pas_x * 0.7);
+  let g = grilleY(max, pas, L, W - R, y);
+  jours.forEach((j, i) => {
+    const d = i + 1,
+      cx = L + pas_x * i + pas_x / 2,
+      hM = (j.Madame / max) * ph,
+      hH = (j.Monsieur / max) * ph;
+    const tip = `<title>${jourSemaine(`${month}-${String(d).padStart(2, "0")}`)} : Madame ${fmtEur(j.Madame)}, Monsieur ${fmtEur(j.Monsieur)}</title>`;
+    if (hM > 0)
+      g += `<rect x="${cx - bw / 2}" y="${y(j.Madame)}" width="${bw}" height="${hM}" fill="#db2777">${tip}</rect>`;
+    if (hH > 0)
+      g += `<rect x="${cx - bw / 2}" y="${y(j.Madame + j.Monsieur)}" width="${bw}" height="${hH}" fill="#2563eb">${tip}</rect>`;
+    if (d === 1 || d % 5 === 0)
+      g += `<text x="${cx}" y="${H - 8}" text-anchor="middle" font-size="11" fill="currentColor" opacity=".75">${d}</text>`;
+  });
+  const total = jours.reduce((t, j) => t + j.Madame + j.Monsieur, 0);
+  return `<div class="chart"><svg viewBox="0 0 ${W} ${H}">${g}</svg><div class="legend"><span><i style="background:#db2777"></i>Payé par Madame</span><span><i style="background:#2563eb"></i>Payé par Monsieur</span><span class="muted">Total du mois : ${fmtEur(total)}</span></div></div>`;
 }
 
 /* ===================== Vues ===================== */
@@ -429,7 +477,7 @@ function vueSolo() {
                 ${cag !== null ? `<span class="badge ${cag < 0 ? "neg" : "pos"}">Cagnotte : ${cag >= 0 ? "+" : ""}${fmtEur(cag)}</span>` : ""}</div>
                 <div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-size:24px;font-weight:700">${fmtEur(depense)}</span>
                 <span class="muted" style="font-size:13px">${prevu !== null ? "Prévu : " + fmtEur(prevu) : "Sans budget fixe"}</span></div>
-                ${prevu !== null ? `<div class="track"><div class="fill ${depense > prevu ? (cat.id === "economies" ? "over-positive" : "over") : ""}" style="width:${pct}%"></div></div>` : ""}
+                ${prevu !== null ? `<div class="track"><div class="fill ${depense > prevu ? "over" : ""}" style="width:${pct}%"></div></div>` : ""}
                 ${
                   lignes.length
                     ? `<ul class="mini">${lignes.map((e) => `<li><span><strong>${esc(e.label)}</strong><br><small class="muted">${jourSemaine(e.date)} ${e.isCommon ? '<span class="badge">Commun</span>' : ""}</small></span><strong>${fmtEur(Engine.share(db, e, user))}</strong></li>`).join("")}</ul>`
@@ -510,7 +558,8 @@ function vueCommun() {
       banniere +
       `<div class="charts">
             <section class="tile"><h3>Revenus mensuels</h3>${lineChart(s, [L("salMadame", "Madame", "#db2777"), L("salMonsieur", "Monsieur", "#2563eb"), L("salEnsemble", "Ensemble", "#14804a")])}</section>
-            <section class="tile"><h3>Dépenses mensuelles</h3>${lineChart(s, [L("expMadame", "Madame", "#db2777"), L("expMonsieur", "Monsieur", "#2563eb"), L("expEnsemble", "Ensemble", "#f59e0b")])}</section></div>`
+            <section class="tile"><h3>Dépenses mensuelles</h3>${lineChart(s, [L("expMadame", "Madame", "#db2777"), L("expMonsieur", "Monsieur", "#2563eb"), L("expEnsemble", "Ensemble", "#f59e0b")])}</section>
+            <section class="tile" style="grid-column:1/-1"><h3>Dépenses par jour · ${titreMois(month)}</h3>${dayChart(db, month)}</section></div>`
     );
   }
   const liste = db.expenses
