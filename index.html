@@ -10,17 +10,78 @@
 </head>
 
 <body>
-    <nav>
-        <h1>Lifeboard</h1>
-        <div id="menu">
-            <a href="/ProgressionJournee/ProgressionJournee.html">⏱️ Progression de la journée</a>
-            <a href="/Finances/finances.html">💵 Finances</a>
-            <a href="/Budget/budget.html">💰 Calculateur de budget</a>
-            <a href="/Voyage/sac.html">🧳 Préparation du sac</a>
-            <a href="/Voyage/voyage.html">🗺️ Voyage Troyes-Reims</a>
-            <a href="/Social/notation.html">⭐ Notations relationnelles</a>
+    <div class="bt">
+        <div class="layout">
+            <aside class="rail">
+                <div class="lg">EM</div>
+                <a class="on" href="menu.html" title="Accueil">🏠</a>
+                <a href="Finances/finances.html" title="Finances">💰</a>
+                <a href="Budget/budget.html" title="Budget">💸</a>
+                <a href="Voyage/sac.html" title="Préparation du Sac">🧳</a>
+                <a href="Voyage/voyage.html" title="Quête Troyes-Reims">🗺️</a>
+                <a href="Social/notation.html" title="Notations Relationnelles">⭐</a>
+                <!-- Exemple d'onglet en chantier : <a class="wip" title="En cours de création">🎯</a> -->
+            </aside>
+            <main>
+                <div class="grid">
+                    <section class="hero">
+                        <div><span class="hd-date" id="date"></span>
+                            <h1>Mes Outils Voyage ✈️<br>Tout prévoir, rien oublier.</h1>
+                        </div>
+                    </section>
+
+                    <a href="Budget/budget.html" class="tile w-budget">
+                        <h3><span>💰</span>Calculateur de Budget<span class="tag">Finances</span></h3>
+                        <p class="muted">Gérer les charges communes, répartir les dépenses au prorata des revenus ou en
+                            50/50, et visualiser le reste à vivre en temps réel.</p>
+                        <ul class="feat">
+                            <li>Répartition prorata, 50/50 ou personnalisée</li>
+                            <li>Calcul automatique de l’équilibrage</li>
+                            <li>Reste à vivre net en temps réel</li>
+                        </ul>
+                        <div class="cta"><span>Ouvrir le calculateur</span><b>→</b></div>
+                    </a>
+
+                    <a href="Voyage/sac.html" class="tile w-bag">
+                        <h3><span>🧳</span>Préparation du Sac<span class="tag">Voyage</span></h3>
+                        <p class="muted">Préparez votre valise de façon interactive et gamifiée. Cochez vos affaires,
+                            débloquez des médailles et partez avec la certitude de n’avoir rien oublié !</p>
+                        <ul class="feat">
+                            <li>Par catégories : valise, sac, documents…</li>
+                            <li>Progression avec médailles</li>
+                            <li>Listes personnalisables à l’infini</li>
+                        </ul>
+                        <div class="cta"><span>Préparer mon voyage</span><b>→</b></div>
+                    </a>
+
+                    <a href="Voyage/voyage.html" class="tile w-quests">
+                        <h3><span>🗺️</span>Quête Troyes-Reims<span class="tag">Aventure</span></h3>
+                        <p class="muted">Suivez en temps réel les étapes, défis et accomplissements de notre incroyable
+                            périple de Troyes à Reims en 2026.</p>
+                        <ul class="feat">
+                            <li>Suivi d’itinéraire et d’étapes clés</li>
+                            <li>Objectifs et quêtes secondaires</li>
+                            <li>Souvenirs &amp; roadbook de voyage</li>
+                        </ul>
+                        <div class="cta"><span>Lancer la quête 2026</span><b>→</b></div>
+                    </a>
+
+                    <a href="Social/notation.html" class="tile w-people">
+                        <h3><span>⭐</span>Notations Relationnelles<span class="tag">Social</span></h3>
+                        <p class="muted">Analysez votre entourage selon de vrais critères de vie. Évaluez le feeling,
+                            l’impact positif et déterminez les affinités globales.</p>
+                        <ul class="feat">
+                            <li>Physique, Feeling, Impact sur ma vie</li>
+                            <li>Statistiques et moyennes par catégorie</li>
+                            <li>Histogramme de distribution interactif</li>
+                        </ul>
+                        <div class="cta"><span>Évaluer mes relations</span><b>→</b></div>
+                    </a>
+                    <footer>Made with ❤️ par EchecsEtMaths</footer>
+                </div>
+            </main>
         </div>
-    </nav>
+    </div>
 </body>
 
 <script src="../const.js"></script>
