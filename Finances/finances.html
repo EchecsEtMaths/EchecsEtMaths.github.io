@@ -4,37 +4,36 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Budget 2026</title>
-
+    <title>Comptes Duo</title>
     <link rel="stylesheet" href="finances.css">
 </head>
 
 <body>
-    <header class="barre">
-        <nav class="onglets" role="tablist">
-            <button class="onglet actif" role="tab" aria-selected="true" data-onglet="dashboard">Tableau de
-                bord</button>
-            <button class="onglet" role="tab" aria-selected="false" data-onglet="details">Détails</button>
-        </nav>
-        <div class="auth">
-            <button id="authorize_button">Authorize</button>
-            <button id="signout_button">Sign Out</button>
-        </div>
-    </header>
-
-    <main>
-        <section id="vue-dashboard" class="vue">
-            <div id="dashboard">
-                <p class="info">Cliquez sur Authorize pour charger les données.</p>
+    <div class="app">
+        <header class="topbar">
+            <div class="brand">
+                <h1>Comptes Duo</h1><small>Synchronisé avec Google Sheets</small>
             </div>
-        </section>
-        <section id="vue-details" class="vue" hidden>
-            <div id="content">
-                <p class="info">Cliquez sur Authorize pour charger les données.</p>
+            <div class="month-switcher">
+                <button id="prev" title="Mois précédent">‹</button>
+                <span id="mois-label" class="month-label"></span>
+                <button id="next" title="Mois suivant">›</button>
             </div>
-        </section>
-    </main>
-
+            <div class="user-switch" role="group" aria-label="Profil actif">
+                <button type="button" data-user="Monsieur" class="active">Monsieur</button>
+                <button type="button" data-user="Madame">Madame</button>
+            </div>
+            <div class="auth">
+                <button id="authorize_button" class="btn">Authorize</button>
+                <button id="signout_button" class="btn">Sign Out</button>
+            </div>
+        </header>
+        <nav id="tabs" class="tabs"></nav>
+        <div id="subtabs" class="tabs sub"></div>
+        <main id="view">
+            <p class="muted">Cliquez sur Authorize pour charger les données.</p>
+        </main>
+    </div>
     <script type="module" src="finances.js"></script>
 </body>
 

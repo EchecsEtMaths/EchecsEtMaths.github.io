@@ -1,709 +1,698 @@
-        const CLIENT_ID = '295337092689-8ojd0pej3bp2d6gg3hn62mnm2922bb38.apps.googleusercontent.com';
-        const API_KEY = 'AIzaSyCF5pFnQbWh3DK8XMX5feIVZOsgLUWkBM8';
-
-        const DISCOVERY_DOC = 'https://sheets.googleapis.com/$discovery/rest?version=v4';
-        const SCOPES = 'https://www.googleapis.com/auth/spreadsheets';
-
-        const SPREADSHEET_ID = '1CPUgPGTz6O5-koRApti8A2r9w8VAVBWnAd0LZC_lUEE';
-        const ONGLET = '2026';
-        const RANGE = `'${ONGLET}'!A1:Y34`;
-
-        // Nouvelle clé : ignore l'ancien jeton (lecture seule) resté dans le localStorage
-        const CLE_TOKEN = 'gtoken_rw';
-        localStorage.removeItem('gtoken');
-
-        const MOIS = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet',
-            'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
-        const NB_COLS = 25; // A..Y
-        const MOIS_COURANT = new Date().getMonth(); // 0 = janvier
-        const ANNEE = new Date().getFullYear();
-
-        const fmtEuro = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
-
-        const dashboardEl = document.getElementById('dashboard');
-        const contentEl = document.getElementById('content');
-        const authBtn = document.getElementById('authorize_button');
-        const signoutBtn = document.getElementById('signout_button');
-
-        let tokenClient;
-        let gapiInited = false;
-        let gisInited = false;
-
-        authBtn.style.visibility = 'hidden';
-        signoutBtn.style.visibility = 'hidden';
-        authBtn.addEventListener('click', handleAuthClick);
-        signoutBtn.addEventListener('click', handleSignoutClick);
-
-        /* ---------------- Onglets ---------------- */
-        document.querySelectorAll('.onglet').forEach(btn => {
-            btn.addEventListener('click', () => {
-                document.querySelectorAll('.onglet').forEach(b => {
-                    b.classList.toggle('actif', b === btn);
-                    b.setAttribute('aria-selected', b === btn);
-                });
-                document.getElementById('vue-dashboard').hidden = btn.dataset.onglet !== 'dashboard';
-                document.getElementById('vue-details').hidden = btn.dataset.onglet !== 'details';
-            });
-        });
-
-        /* ---------------- Utilitaires ---------------- */
-        function esc(s) {
-            return String(s ?? '').replace(/[&<>"]/g, c =>
-                ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-        }
-
-        function normaliser(s) {
-            return String(s ?? '').trim().toLowerCase()
-                .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-        }
-
-        // "1 558,69 €" -> 1558.69
-        function parseMontant(s) {
-            if (typeof s === 'number') return s;
-            if (!s) return 0;
-            const n = parseFloat(String(s).replace(/[^\d,.\-]/g, '').replace(',', '.'));
-            return isNaN(n) ? 0 : n;
-        }
-
-        function trouverLigne(values, label) {
-            const cible = normaliser(label);
-            return values.find(r => normaliser(r[0]) === cible) || [];
-        }
-
-        // k = 0 : Madame, k = 1 : Monsieur
-        function cellule(ligne, mois, k) {
-            return ligne[1 + 2 * mois + k];
-        }
-
-        // Une couleur de fond Google ({red, green, blue}, de 0 à 1) est-elle verte ?
-        function estVert(c) {
-            const r = c?.red ?? 0, g = c?.green ?? 0, b = c?.blue ?? 0;
-            return g > 0.4 && g - r > 0.04 && g - b > 0.04;
-        }
-
-        const VERT_PAR_DEFAUT = { red: 0.714, green: 0.843, blue: 0.659 }; // #b6d7a8
-
-        // Un mois est réglé si l'une de ses deux cases (Madame / Monsieur) de la ligne "Reglé ?" a un fond vert
-        function moisRegle(couleurs, mois) {
-            return estVert(couleurs[1 + 2 * mois]) || estVert(couleurs[2 + 2 * mois]);
-        }
-
-        function afficherMessage(texte) {
-            const html = `<p class="info">${esc(texte)}</p>`;
-            dashboardEl.innerHTML = html;
-            contentEl.innerHTML = html;
-        }
-
-        // Petit message de retour dans un encart (type : 'ok' ou 'erreur')
-        function setStatut(id, texte, type = '') {
-            const el = document.getElementById(id);
-            if (!el) return;
-            el.textContent = texte;
-            el.className = 'statut ' + type;
-        }
-
-        // Chargement de toute la page : un loader à la place du contenu
-        function afficherChargement() {
-            const html = '<div class="loader" role="status" aria-label="Chargement en cours"></div>';
-            dashboardEl.innerHTML = html;
-            contentEl.innerHTML = html;
-        }
-
-        // Chargement partiel : effet shimmer sur les encarts concernés
-        const ZONES = {
-            depense: ['[data-bloc="depenses"]', '[data-bloc="mois"]', '#content'],
-            regle: ['[data-bloc="equilibrage"]', '#content'],
-        };
-
-        function shimmer(selecteurs, actif) {
-            selecteurs.forEach(sel =>
-                document.querySelectorAll(sel).forEach(el => el.classList.toggle('shimmer', actif)));
-        }
-
-        function messageErreur(err) {
-            if (err?.status === 401) return 'Session expirée. Cliquez sur Authorize.';
-            if (err?.status === 403) return "Écriture refusée : cliquez sur Sign Out puis Authorize pour accorder l'accès en modification.";
-            return err?.result?.error?.message || err?.message || 'Erreur inconnue.';
-        }
-
-        /* ---------------- Tableau de bord ---------------- */
-        const MOIS_COURT = ['Janv', 'Févr', 'Mars', 'Avr', 'Mai', 'Juin', 'Juil',
-            'Août', 'Sept', 'Oct', 'Nov', 'Déc'];
-        const COULEURS = { global: '#f2f2f2', madame: '#ff9ac8', monsieur: '#7ab8ff' };
-        const fmtCourt = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 });
-
-        // Valeurs de Janvier jusqu'au mois en cours (k = 0 Madame, 1 Monsieur)
-        function serie(ligne, k) {
-            return Array.from({ length: MOIS_COURANT + 1 }, (_, m) => parseMontant(cellule(ligne, m, k)));
-        }
-
-        // Graduation "ronde" pour l'axe vertical
-        function echelle(max) {
-            const brut = max / 4;
-            const puiss = Math.pow(10, Math.floor(Math.log10(brut)));
-            const pas = [1, 2, 2.5, 5, 10].map(f => f * puiss).find(p => p >= brut);
-            return { pas, haut: Math.ceil(max / pas) * pas };
-        }
-
-        function graphiqueLignes(series, titre) {
-            const W = 600, H = 260, pl = 62, pr = 16, pt = 14, pb = 30;
-            const n = series[0].valeurs.length;
-            const max = Math.max(1, ...series.flatMap(s => s.valeurs));
-            const { pas, haut } = echelle(max);
-            const x = i => pl + (n === 1 ? (W - pl - pr) / 2 : i * (W - pl - pr) / (n - 1));
-            const y = v => pt + (1 - v / haut) * (H - pt - pb);
-
-            let svg = `<svg class="graph" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(titre)}">`;
-
-            // Grille horizontale + valeurs
-            for (let i = 0; i * pas <= haut + 1e-9; i++) {
-                const v = i * pas;
-                svg += `<line class="g" x1="${pl}" x2="${W - pr}" y1="${y(v)}" y2="${y(v)}"/>`;
-                svg += `<text x="${pl - 8}" y="${y(v) + 4}" text-anchor="end">${fmtCourt.format(v)} €</text>`;
-            }
-
-            // Mois
-            for (let i = 0; i < n; i++) {
-                const cls = i === MOIS_COURANT ? ' class="mc"' : '';
-                svg += `<text${cls} x="${x(i)}" y="${H - 9}" text-anchor="middle">${MOIS_COURT[i]}</text>`;
-            }
-
-            // Courbes (l'ensemble est dessiné en dernier pour rester lisible)
-            [...series].reverse().forEach(s => {
-                const pts = s.valeurs.map((v, i) => `${x(i)},${y(v)}`).join(' ');
-                svg += `<polyline points="${pts}" fill="none" stroke="${s.couleur}" stroke-width="${s.epais}" stroke-linejoin="round" stroke-linecap="round"/>`;
-                s.valeurs.forEach((v, i) => {
-                    svg += `<circle cx="${x(i)}" cy="${y(v)}" r="${i === MOIS_COURANT ? 5 : 3.5}" fill="${s.couleur}"><title>${MOIS[i]} – ${s.nom} : ${fmtEuro.format(v)}</title></circle>`;
-                });
-            });
-
-            return svg + '</svg>';
-        }
-
-        function blocGraphique(cle, titre, series) {
-            const legende = series.map(s => `<span style="--c:${s.couleur}">${s.nom}</span>`).join('');
-            return `<section class="bloc" data-bloc="${cle}">
-                <h2>${titre}</h2>
-                <div class="legende">${legende}</div>
-                ${graphiqueLignes(series, titre)}
-            </section>`;
-        }
-
-        function ligneVs(nom, depenses, revenus, couleur) {
-            const pct = revenus > 0 ? depenses / revenus * 100 : 0;
-            const reste = revenus - depenses;
-            const texteReste = reste >= 0
-                ? `Reste ${fmtEuro.format(reste)}`
-                : `Dépassement de ${fmtEuro.format(-reste)}`;
-            return `<div class="vs-ligne" style="--c:${couleur}">
-                <div class="entete">
-                    <span class="nom">${nom}</span>
-                    <span>${fmtEuro.format(depenses)} dépensés sur ${fmtEuro.format(revenus)} (${Math.round(pct)}&nbsp;%)</span>
-                </div>
-                <div class="piste"><i style="width:${Math.min(100, pct)}%"></i></div>
-                <div class="reste${reste < 0 ? ' neg' : ''}">${texteReste}</div>
-            </div>`;
-        }
-
-        // Montant à équilibrer pour un mois, avec le sens :
-        // positif = Madame doit à Monsieur, négatif = Monsieur doit à Madame
-        function equilibrageMois(eq, theo, unit, mois) {
-            const montant = parseMontant(cellule(eq, mois, 0));
-            // Madame doit de l'argent si sa part théorique dépasse ce qu'elle a déjà payé
-            const ecart = parseMontant(cellule(theo, mois, 0)) - parseMontant(cellule(unit, mois, 0));
-            if (montant === 0 || Math.abs(ecart) <= 0.005) return 0;
-            return ecart > 0 ? montant : -montant;
-        }
-
-        function phraseDette(montant) {
-            const somme = fmtEuro.format(Math.abs(montant));
-            return montant > 0
-                ? `<span class="madame-txt">Madame</span> doit ${somme} à <span class="monsieur-txt">Monsieur</span>`
-                : `<span class="monsieur-txt">Monsieur</span> doit ${somme} à <span class="madame-txt">Madame</span>`;
-        }
-
-        function renderDashboard(values, couleursRegle = []) {
-            const m = MOIS_COURANT;
-
-            const revenu = trouverLigne(values, 'Revenu');
-            const unitaire = trouverLigne(values, 'Total unitaire');
-            const commun = trouverLigne(values, 'Total commun');
-            const theorique = trouverLigne(values, 'Théorique');
-            const equilibrage = trouverLigne(values, 'Equilibrage');
-
-            // --- Graphique des dépenses ---
-            const depMadame = serie(unitaire, 0);
-            const depMonsieur = serie(unitaire, 1);
-            const depGlobal = serie(commun, 0);
-
-            const blocDepenses = blocGraphique('depenses', 'Dépenses par mois', [
-                { nom: 'Ensemble', couleur: COULEURS.global, valeurs: depGlobal, epais: 3 },
-                { nom: 'Madame', couleur: COULEURS.madame, valeurs: depMadame, epais: 2 },
-                { nom: 'Monsieur', couleur: COULEURS.monsieur, valeurs: depMonsieur, epais: 2 },
-            ]);
-
-            // --- Graphique des revenus ---
-            const revMadame = serie(revenu, 0);
-            const revMonsieur = serie(revenu, 1);
-            const revGlobal = revMadame.map((v, i) => v + revMonsieur[i]);
-
-            const blocRevenus = blocGraphique('revenus', 'Revenus par mois', [
-                { nom: 'Ensemble', couleur: COULEURS.global, valeurs: revGlobal, epais: 3 },
-                { nom: 'Madame', couleur: COULEURS.madame, valeurs: revMadame, epais: 2 },
-                { nom: 'Monsieur', couleur: COULEURS.monsieur, valeurs: revMonsieur, epais: 2 },
-            ]);
-
-            // --- Mois en cours : dépenses vs revenus + équilibrage ---
-            const dM = depMadame[m], dH = depMonsieur[m];
-            const dT = depGlobal[m] || (dM + dH);
-            const rM = revMadame[m], rH = revMonsieur[m], rT = revGlobal[m];
-
-            // --- Équilibrage cumulé : tous les mois non réglés, de janvier au mois en cours ---
-            const parMois = [];
-            for (let k = 0; k <= m; k++) {
-                if (moisRegle(couleursRegle, k)) continue;
-                const montant = equilibrageMois(equilibrage, theorique, unitaire, k);
-                if (montant !== 0) parMois.push({ mois: k, montant });
-            }
-            const total = parMois.reduce((t, x) => t + x.montant, 0);
-            const regle = moisRegle(couleursRegle, m);
-
-            let phraseEq;
-            if (parMois.length === 0) {
-                phraseEq = `<span class="info">${regle ? 'Tout est réglé.' : 'Rien à équilibrer pour le moment.'}</span>`;
-            } else if (Math.abs(total) < 0.005) {
-                phraseEq = '<span class="info">Les mois non réglés s\'annulent.</span>';
-            } else {
-                phraseEq = phraseDette(total);
-            }
-
-            // Mois à régler : ceux qui comptent dans le cumul + le mois en cours s'il n'est pas réglé
-            const lignes = [];
-            for (let k = 0; k <= m; k++) {
-                if (moisRegle(couleursRegle, k)) continue;
-                const montant = equilibrageMois(equilibrage, theorique, unitaire, k);
-                if (montant !== 0 || k === m) lignes.push({ mois: k, montant });
-            }
-
-            // Dès qu'un mois précédent est encore à régler : une ligne par mois, avec son propre bouton
-            const cumul = lignes.some(x => x.mois !== m);
-            const titreEq = cumul ? 'Équilibrage (cumul des mois non réglés)' : 'Équilibrage';
-
-            const texteLigne = (x) => x.montant === 0
-                ? 'rien à équilibrer'
-                : `${x.montant > 0 ? 'Madame' : 'Monsieur'} doit ${fmtEuro.format(Math.abs(x.montant))}`;
-
-            const detailCumul = cumul
-                ? `<div class="detail" style="margin-top:12px">${lignes.map(x =>
-                    `<div class="${x.montant > 0 ? 'madame' : x.montant < 0 ? 'monsieur' : ''}">
-                        <span>${MOIS[x.mois]} : ${texteLigne(x)}</span>
-                        <button type="button" class="mini" data-regler="${x.mois}">Réglé</button>
-                    </div>`
-                ).join('')}</div>`
-                : '';
-
-            // --- Boutons "réglé" ---
-            let boutonRegle = '';
-            if (regle) {
-                boutonRegle += `<span class="badge-regle">${MOIS[m]} réglé</span>
-                    <button type="button" id="btn-annuler" class="secondaire">Annuler</button>`;
-            } else if (!cumul) {
-                // Seul le mois en cours est à régler
-                boutonRegle += `<button type="button" data-regler="${m}">Marquer le mois comme réglé</button>`;
-            }
-
-            const blocMois = `<section class="bloc large" data-bloc="mois">
-                <h2>Mois en cours</h2>
-                <div class="mois-cols">
-                    <div class="vs">
-                        ${ligneVs('Ensemble', dT, rT, COULEURS.global)}
-                        ${ligneVs('Madame', dM, rM, COULEURS.madame)}
-                        ${ligneVs('Monsieur', dH, rH, COULEURS.monsieur)}
-                    </div>
-                    <div class="equilibrage" data-bloc="equilibrage">
-                        <h3>${titreEq}</h3>
-                        <h2>${phraseEq}</h2>
-                        ${detailCumul}
-                        <div class="regle">
-                            ${boutonRegle}
-                            <p class="statut" id="statut-regle" role="status"></p>
-                        </div>
-                    </div>
-                </div>
-            </section>`;
-
-            // --- Ajouter une dépense ---
-            const blocAjout = `<section class="bloc">
-                <h2>Ajouter une dépense</h2>
-                <form id="form-depense" class="form-depense">
-                    <fieldset>
-                        <legend>Payé par</legend>
-                        <label class="puce puce-madame"><input type="radio" name="qui" value="0" checked><span>Madame</span></label>
-                        <label class="puce puce-monsieur"><input type="radio" name="qui" value="1"><span>Monsieur</span></label>
-                    </fieldset>
-                    <label class="champ"><span>Montant (€)</span>
-                        <input type="number" name="montant" step="0.01" inputmode="decimal" placeholder="0,00" required>
-                    </label>
-                    <button type="submit">Ajouter</button>
-                    <p class="statut" id="statut-depense" role="status"></p>
-                </form>
-            </section>`;
-
-            dashboardEl.innerHTML = `
-                <h1 class="mois-titre">${MOIS[m]} ${ANNEE}</h1>
-                <div class="tableau-layout">
-                    <div class="grille">
-                        ${blocDepenses}
-                        ${blocRevenus}
-                        ${blocMois}
-                    </div>
-                    <aside class="colonne-droite">
-                        ${blocAjout}
-                    </aside>
-                </div>`;
-        }
-
-
-        /* ---------------- Détails ---------------- */
-        function renderTable(values, couleursRegle = []) {
-            // Complète chaque ligne jusqu'à 25 colonnes
-            const rows = values.map(r => {
-                const p = [...r];
-                while (p.length < NB_COLS) p.push('');
-                return p;
-            });
-
-            // Les lignes à partir de "Total unitaire" ne sont pas colorées
-            let debutTotaux = rows.findIndex(r => normaliser(r[0]) === 'total unitaire');
-            if (debutTotaux === -1) debutTotaux = Infinity;
-
-            // Lignes dont la valeur occupe les 2 colonnes (Madame + Monsieur) d'un mois
-            const lignesFusionnees = ['total commun', 'equilibrage'];
-
-            let html = '<table class="tableau-moderne">';
-            rows.forEach((row, i) => {
-                const neutre = i >= debutTotaux;
-                const fusion = neutre && lignesFusionnees.includes(normaliser(row[0]));
-
-                html += '<tr>';
-                row.forEach((c, j) => {
-                    if (j === 0) {
-                        html += `<td>${esc(c)}</td>`;
-                        return;
-                    }
-                    const m = Math.floor((j - 1) / 2);
-                    const estMadame = (j - 1) % 2 === 0;
-
-                    if (i === 0) {
-                        // Ligne des mois : une cellule sur 2 colonnes
-                        if (estMadame) {
-                            const courant = m === MOIS_COURANT ? ' mois-courant' : '';
-                            html += `<td colspan="2" class="mois-head${courant}">${esc(c)}</td>`;
-                        }
-                        return;
-                    }
-
-                    if (neutre) {
-                        if (fusion) {
-                            if (estMadame) html += `<td colspan="2" class="neutre fusion">${esc(c)}</td>`;
-                        } else {
-                            const ok = normaliser(row[0]) === 'regle ?' && moisRegle(couleursRegle, m) ? ' regle-ok' : '';
-                            html += `<td class="neutre${ok}">${esc(c)}</td>`;
-                        }
-                        return;
-                    }
-
-                    const courant = m === MOIS_COURANT ? ' mois-courant' : '';
-                    const qui = estMadame ? 'madame' : 'monsieur';
-                    html += `<td class="${qui}${courant}">${esc(c)}</td>`;
-                });
-                html += '</tr>';
-            });
-            return html + '</table>';
-        }
-
-        /* ---------------- Google API ---------------- */
-        function gapiLoaded() {
-            gapi.load('client', initializeGapiClient);
-        }
-
-        async function initializeGapiClient() {
-            await gapi.client.init({
-                apiKey: API_KEY,
-                discoveryDocs: [DISCOVERY_DOC],
-            });
-
-            try {
-                const saved = JSON.parse(localStorage.getItem(CLE_TOKEN) || 'null');
-                if (saved && saved.expires_at > Date.now()) {
-                    gapi.client.setToken(saved.token);
-                }
-            } catch (e) { }
-
-            gapiInited = true;
-            maybeEnableButtons();
-        }
-
-        function gisLoaded() {
-            tokenClient = google.accounts.oauth2.initTokenClient({
-                client_id: CLIENT_ID,
-                scope: SCOPES,
-                callback: '', // défini plus tard
-            });
-            gisInited = true;
-            maybeEnableButtons();
-        }
-
-        function maybeEnableButtons() {
-            if (gapiInited && gisInited) {
-                authBtn.style.visibility = 'visible';
-                if (gapi.client.getToken()) {
-                    signoutBtn.style.visibility = 'visible';
-                    authBtn.innerText = 'Refresh';
-                    chargerDonnees();
-                }
-            }
-        }
-
-        function handleAuthClick() {
-            tokenClient.callback = async (resp) => {
-                if (resp.error !== undefined) {
-                    throw (resp);
-                }
-                signoutBtn.style.visibility = 'visible';
-                authBtn.innerText = 'Refresh';
-
-                const token = gapi.client.getToken();
-                localStorage.setItem(CLE_TOKEN, JSON.stringify({
-                    token,
-                    expires_at: Date.now() + (Number(resp.expires_in) - 60) * 1000
-                }));
-
-                await chargerDonnees();
-            };
-
-            if (gapi.client.getToken() === null) {
-                tokenClient.requestAccessToken({ prompt: 'consent' });
-            } else {
-                tokenClient.requestAccessToken({ prompt: '' });
-            }
-        }
-
-        function handleSignoutClick() {
-            const token = gapi.client.getToken();
-            if (token !== null) {
-                google.accounts.oauth2.revoke(token.access_token);
-                gapi.client.setToken('');
-                localStorage.removeItem(CLE_TOKEN);
-                afficherMessage('Déconnecté. Cliquez sur Authorize pour recharger les données.');
-                authBtn.innerText = 'Authorize';
-                signoutBtn.style.visibility = 'hidden';
-            }
-        }
-
-        // Lecture brute de la feuille (sans affichage)
-        async function lireFeuille() {
-            const r = await gapi.client.sheets.spreadsheets.values.get({
-                spreadsheetId: SPREADSHEET_ID,
-                range: RANGE,
-            });
-            return r.result?.values || [];
-        }
-
-        // silencieux = true : pas de loader (utilisé après une action, où le shimmer est déjà affiché)
-        async function chargerDonnees({ silencieux = false } = {}) {
-            if (!silencieux) afficherChargement();
-            try {
-                await chargerDonneesInterne();
-            } finally {
-                contentEl.classList.remove('shimmer');
-            }
-        }
-
-        async function chargerDonneesInterne() {
-            let values;
-            try {
-                values = await lireFeuille();
-            } catch (err) {
-                if (err.status === 401) {
-                    localStorage.removeItem(CLE_TOKEN);
-                    gapi.client.setToken('');
-                    authBtn.innerText = 'Authorize';
-                    signoutBtn.style.visibility = 'hidden';
-                    afficherMessage('Session expirée. Cliquez sur Authorize.');
-                    return;
-                }
-                afficherMessage(messageErreur(err));
-                return;
-            }
-
-            if (values.length === 0) {
-                afficherMessage('Aucune valeur trouvée.');
-                return;
-            }
-
-            // Couleurs de la ligne "Reglé ?" (fond vert = mois réglé)
-            let couleurs = [];
-            const iRegle = values.findIndex(r => normaliser(r[0]) === 'regle ?');
-            if (iRegle !== -1) {
-                try {
-                    couleurs = (await lireFormatRegle(iRegle + 1)).couleurs;
-                } catch (err) {
-                    console.warn('Impossible de lire les couleurs de la ligne « Reglé ? »', err);
-                }
-            }
-
-            renderDashboard(values, couleurs);
-            contentEl.innerHTML = renderTable(values, couleurs);
-        }
-
-        /* ---------------- Écriture dans la feuille ---------------- */
-        function lettreColonne(n) { // 0 -> A, 25 -> Z
-            let s = '';
-            for (n++; n > 0; n = Math.floor((n - 1) / 26)) {
-                s = String.fromCharCode(65 + (n - 1) % 26) + s;
-            }
-            return s;
-        }
-
-        async function ecrireCellule(ref, valeur) {
-            await gapi.client.sheets.spreadsheets.values.update({
-                spreadsheetId: SPREADSHEET_ID,
-                range: `'${ONGLET}'!${ref}`,
-                valueInputOption: 'USER_ENTERED',
-                resource: { values: [[valeur]] },
-            });
-        }
-
-        // Écrit le montant dans la première cellule libre de la colonne de la personne, pour le mois en cours
-        // qui : 0 = Madame, 1 = Monsieur
-        async function ajouterDepense(qui, montant) {
-            const values = await lireFeuille(); // lecture fraîche pour ne rien écraser
-            const debut = values.findIndex(r => normaliser(r[0]) === 'depenses');
-            const fin = values.findIndex(r => normaliser(r[0]) === 'total unitaire');
-            if (debut === -1 || fin === -1) {
-                throw new Error('Lignes « Dépenses » et « Total unitaire » introuvables dans la feuille.');
-            }
-
-            const col = 1 + 2 * MOIS_COURANT + qui;
-            for (let i = debut; i < fin; i++) {
-                const v = values[i]?.[col];
-                if (v === undefined || String(v).trim() === '') {
-                    await ecrireCellule(`${lettreColonne(col)}${i + 1}`, montant);
-                    return;
-                }
-            }
-            throw new Error('Plus de ligne libre dans la colonne de ce mois : ajoutez des lignes dans la feuille.');
-        }
-
-        // Couleurs de fond de la ligne "Reglé ?" (ligne = numéro de ligne dans la feuille, à partir de 1)
-        async function lireFormatRegle(ligne) {
-            const r = await gapi.client.sheets.spreadsheets.get({
-                spreadsheetId: SPREADSHEET_ID,
-                ranges: [`'${ONGLET}'!A${ligne}:Y${ligne}`],
-                includeGridData: true,
-                fields: 'sheets(properties(sheetId),data(rowData(values(effectiveFormat(backgroundColor)))))',
-            });
-            const feuille = r.result.sheets[0];
-            const cases = feuille.data?.[0]?.rowData?.[0]?.values || [];
-            return {
-                sheetId: feuille.properties.sheetId,
-                couleurs: cases.map(c => c.effectiveFormat?.backgroundColor),
-            };
-        }
-
-        // valeur = true : fond vert sur les 2 cases de chaque mois de la liste (Madame + Monsieur) ; false : fond supprimé
-        async function definirRegle(valeur, listeMois) {
-            const boutons = document.querySelectorAll('[data-regler], #btn-annuler');
-            boutons.forEach(b => b.disabled = true);
-            shimmer(ZONES.regle, true);
-            try {
-                const values = await lireFeuille();
-                const i = values.findIndex(r => normaliser(r[0]) === 'regle ?');
-                if (i === -1) throw new Error('Ligne « Reglé ? » introuvable dans la feuille.');
-
-                const { sheetId, couleurs } = await lireFormatRegle(i + 1);
-                // On réutilise le vert déjà présent sur la ligne, pour rester cohérent avec les autres mois
-                const v = couleurs.find(estVert);
-                const vert = v ? { red: v.red ?? 0, green: v.green ?? 0, blue: v.blue ?? 0 } : VERT_PAR_DEFAUT;
-
-                const requests = listeMois.map(k => ({
-                    repeatCell: {
-                        range: {
-                            sheetId,
-                            startRowIndex: i, endRowIndex: i + 1,
-                            startColumnIndex: 1 + 2 * k, endColumnIndex: 3 + 2 * k, // colonnes Madame + Monsieur du mois
-                        },
-                        cell: { userEnteredFormat: valeur ? { backgroundColor: vert } : {} },
-                        fields: 'userEnteredFormat.backgroundColor',
-                    },
-                }));
-                await gapi.client.sheets.spreadsheets.batchUpdate({
-                    spreadsheetId: SPREADSHEET_ID,
-                    resource: { requests },
-                });
-
-                await chargerDonnees({ silencieux: true });
-                const message = valeur ? `${MOIS[listeMois[0]]} marqué comme réglé.` : 'Réglé annulé.';
-                setStatut('statut-regle', message, 'ok');
-            } catch (err) {
-                shimmer(ZONES.regle, false);
-                setStatut('statut-regle', messageErreur(err), 'erreur');
-                boutons.forEach(b => b.disabled = false);
-            }
-        }
-
-        // Le tableau de bord est reconstruit à chaque chargement : on écoute donc sur le conteneur
-        dashboardEl.addEventListener('click', (e) => {
-            const marquer = e.target.closest('[data-regler]');
-            if (marquer) {
-                definirRegle(true, [Number(marquer.dataset.regler)]);
-                return;
-            }
-            if (e.target.closest('#btn-annuler')) definirRegle(false, [MOIS_COURANT]);
-        });
-
-        dashboardEl.addEventListener('submit', async (e) => {
-            if (e.target.id !== 'form-depense') return;
-            e.preventDefault();
-
-            const form = e.target;
-            const qui = Number(form.elements['qui'].value);
-            const montant = parseFloat(String(form.elements['montant'].value).replace(',', '.'));
-            if (!isFinite(montant) || montant === 0) {
-                setStatut('statut-depense', 'Saisissez un montant valide.', 'erreur');
-                return;
-            }
-
-            const bouton = form.querySelector('button[type="submit"]');
-            bouton.disabled = true;
-            shimmer(ZONES.depense, true);
-            try {
-                await ajouterDepense(qui, montant);
-                await chargerDonnees({ silencieux: true });
-                setStatut('statut-depense',
-                    `Ajouté en ${MOIS[MOIS_COURANT].toLowerCase()} : ${fmtEuro.format(montant)} pour ${qui === 0 ? 'Madame' : 'Monsieur'}.`, 'ok');
-            } catch (err) {
-                shimmer(ZONES.depense, false);
-                setStatut('statut-depense', messageErreur(err), 'erreur');
-                bouton.disabled = false;
-            }
-        });
-
-function chargerScript(src) {
-    return new Promise((resolve, reject) => {
-        const s = document.createElement('script');
-        s.src = src;
-        s.onload = resolve;
-        s.onerror = () => reject(new Error(`Impossible de charger ${src} (bloqueur de publicités ou réseau ?)`));
-        document.head.appendChild(s);
+/* ===================== Configuration Google ===================== */
+const CLIENT_ID =
+  "295337092689-8ojd0pej3bp2d6gg3hn62mnm2922bb38.apps.googleusercontent.com";
+const API_KEY = "AIzaSyCF5pFnQbWh3DK8XMX5feIVZOsgLUWkBM8";
+const DISCOVERY_DOC =
+  "https://sheets.googleapis.com/$discovery/rest?version=v4";
+const SCOPES = "https://www.googleapis.com/auth/spreadsheets";
+const SPREADSHEET_ID = "1jds0bdCsWU3BBGJl-heg7os5Ulh1KSLnKFDXSJg-gV8";
+const CLE_TOKEN = "gtoken_rw";
+
+// Nouveaux onglets du tableur (créés automatiquement s’ils n’existent pas). L’ancien onglet « 2026 » n’est pas touché.
+const TABS = {
+  Salaires: ["mois", "Monsieur", "Madame"],
+  Dépenses: [
+    "id",
+    "date",
+    "libelle",
+    "montant",
+    "categorie",
+    "commun",
+    "payeur",
+  ],
+  Catégories: ["id", "nom", "type", "valeur", "cagnotte", "pastel"],
+};
+const DEFAULT_CATS = [
+  ["courses", "Courses", "percent", 12, "non", 1],
+  ["charges", "Charges", "fixed", 650, "non", 2],
+  ["exceptionnel", "Exceptionnel", "none", 0, "non", 3],
+  ["plaisir_quotidien", "Plaisir quotidien", "fixed", 120, "oui", 4],
+  ["plaisir_exceptionnel", "Plaisir exceptionnel", "percent", 5, "oui", 5],
+  ["beaute", "Beauté", "fixed", 60, "oui", 6],
+  ["economies", "Économies", "percent", 15, "non", 2],
+  ["cadeaux", "Cadeaux", "percent", 5, "oui", 1],
+];
+
+/* ===================== Utilitaires ===================== */
+const $ = (id) => document.getElementById(id);
+const esc = (s) =>
+  String(s ?? "").replace(
+    /[&<>"]/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c],
+  );
+const fmtEur = (v) =>
+  new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(
+    v || 0,
+  );
+const ym = (d) => d.toISOString().slice(0, 7);
+const titreMois = (m) =>
+  new Date(+m.slice(0, 4), +m.slice(5) - 1, 1).toLocaleDateString("fr-FR", {
+    month: "long",
+    year: "numeric",
+  });
+const jourSemaine = (iso) => {
+  const s = new Date(iso + "T12:00:00").toLocaleDateString("fr-FR", {
+    weekday: "long",
+    day: "numeric",
+  });
+  return s[0].toUpperCase() + s.slice(1);
+};
+const messageErreur = (e) =>
+  e?.status === 401
+    ? "Session expirée. Cliquez sur Authorize."
+    : e?.status === 403
+      ? "Accès refusé : cliquez sur Sign Out puis Authorize."
+      : e?.result?.error?.message || e?.message || "Erreur inconnue.";
+
+const state = {
+  db: null,
+  user: "Monsieur",
+  month: ym(new Date()),
+  tab: "solo",
+  sub: "repartition",
+  csub: "regul",
+};
+
+/* ===================== Couche données : Google Sheets ===================== */
+const rng = (t, r) => `'${t}'!${r}`;
+const api = () => gapi.client.sheets.spreadsheets;
+
+const Sheets = {
+  ids: {},
+  async ensure() {
+    const meta = await api().get({
+      spreadsheetId: SPREADSHEET_ID,
+      fields: "sheets.properties(sheetId,title)",
     });
+    meta.result.sheets.forEach(
+      (s) => (this.ids[s.properties.title] = s.properties.sheetId),
+    );
+    const manque = Object.keys(TABS).filter((t) => !(t in this.ids));
+    if (!manque.length) return;
+    // Tableur vierge : la feuille par défaut (gid 0, non utilisée) est renommée en premier onglet manquant
+    const defaut =
+      meta.result.sheets.length === 1 &&
+      !(meta.result.sheets[0].properties.title in TABS)
+        ? meta.result.sheets[0].properties
+        : null;
+    const requetes = manque.map((title, i) =>
+      i === 0 && defaut
+        ? {
+            updateSheetProperties: {
+              properties: { sheetId: defaut.sheetId, title },
+              fields: "title",
+            },
+          }
+        : { addSheet: { properties: { title } } },
+    );
+    await api().batchUpdate({
+      spreadsheetId: SPREADSHEET_ID,
+      resource: { requests: requetes },
+    });
+    for (const t of manque) await this.write(t, "A1", [TABS[t]]);
+    if (manque.includes("Catégories"))
+      await this.add("Catégories", DEFAULT_CATS);
+    return this.ensure();
+  },
+  write: (t, ref, rows) =>
+    api().values.update({
+      spreadsheetId: SPREADSHEET_ID,
+      range: rng(t, ref),
+      valueInputOption: "RAW",
+      resource: { values: rows },
+    }),
+  add: (t, rows) =>
+    api().values.append({
+      spreadsheetId: SPREADSHEET_ID,
+      range: rng(t, "A1"),
+      valueInputOption: "RAW",
+      insertDataOption: "INSERT_ROWS",
+      resource: { values: rows },
+    }),
+
+  async loadAll() {
+    await this.ensure();
+    const r = await api().values.batchGet({
+      spreadsheetId: SPREADSHEET_ID,
+      ranges: Object.keys(TABS).map((t) => rng(t, "A2:G")),
+      valueRenderOption: "UNFORMATTED_VALUE",
+    });
+    const [sal, dep, cat] = r.result.valueRanges.map((v) => v.values || []);
+    const salaries = {},
+      salRow = {};
+    sal.forEach((l, i) => {
+      if (l[0]) {
+        salaries[l[0]] = { Monsieur: +l[1] || 0, Madame: +l[2] || 0 };
+        salRow[l[0]] = i + 2;
+      }
+    });
+    const expenses = dep
+      .map((l, i) => ({
+        id: l[0],
+        date: String(l[1]),
+        label: l[2],
+        amount: +l[3] || 0,
+        categoryId: l[4],
+        isCommon: l[5] === "oui",
+        payer: l[6],
+        row: i + 2,
+      }))
+      .filter((e) => e.id);
+    const categories = cat
+      .filter((l) => l[0])
+      .map((l) => ({
+        id: l[0],
+        name: l[1],
+        budgetType: l[2],
+        budgetValue: +l[3] || 0,
+        hasCagnotte: l[4] === "oui",
+        pastel: +l[5] || 1,
+      }));
+    const months = [
+      ...new Set([
+        ...Object.keys(salaries),
+        ...expenses.map((e) => e.date.slice(0, 7)),
+        ym(new Date()),
+      ]),
+    ].sort();
+    return { salaries, salRow, expenses, categories, months };
+  },
+  setSalary(m, u, v) {
+    const row = state.db.salRow[m];
+    if (row)
+      return this.write("Salaires", (u === "Monsieur" ? "B" : "C") + row, [
+        [v],
+      ]);
+    const s = { Monsieur: 0, Madame: 0, [u]: v };
+    return this.add("Salaires", [[m, s.Monsieur, s.Madame]]);
+  },
+  addExpense: (e) =>
+    Sheets.add("Dépenses", [
+      [
+        "e" + Date.now(),
+        e.date,
+        e.label,
+        e.amount,
+        e.categoryId,
+        e.isCommon ? "oui" : "non",
+        e.payer,
+      ],
+    ]),
+  deleteExpense(row) {
+    return api().batchUpdate({
+      spreadsheetId: SPREADSHEET_ID,
+      resource: {
+        requests: [
+          {
+            deleteDimension: {
+              range: {
+                sheetId: this.ids["Dépenses"],
+                dimension: "ROWS",
+                startIndex: row - 1,
+                endIndex: row,
+              },
+            },
+          },
+        ],
+      },
+    });
+  },
+};
+
+/* ===================== Calculs (prorata, cagnotte, épargne, régul) ===================== */
+const Engine = {
+  sal: (db, m, u) => db.salaries[m]?.[u] || 0,
+  ratio(db, m) {
+    const M = this.sal(db, m, "Monsieur"),
+      F = this.sal(db, m, "Madame"),
+      t = M + F;
+    return t > 0
+      ? { Monsieur: M / t, Madame: F / t }
+      : { Monsieur: 0.5, Madame: 0.5 };
+  },
+  share(db, e, u) {
+    return e.isCommon
+      ? e.amount * this.ratio(db, e.date.slice(0, 7))[u]
+      : e.payer === u
+        ? e.amount
+        : 0;
+  },
+  planned(cat, salaire) {
+    return cat.budgetType === "fixed"
+      ? cat.budgetValue
+      : cat.budgetType === "percent"
+        ? (salaire * cat.budgetValue) / 100
+        : null;
+  },
+  spent(db, u, m, catId) {
+    return db.expenses
+      .filter((e) => e.date.startsWith(m) && (!catId || e.categoryId === catId))
+      .reduce((s, e) => s + this.share(db, e, u), 0);
+  },
+  cagnotte(db, u, cat, m) {
+    // cumul (planifié − dépensé) depuis le premier mois, négatif autorisé
+    if (!cat.hasCagnotte) return null;
+    return db.months
+      .filter((x) => x <= m)
+      .reduce(
+        (b, x) =>
+          b +
+          (this.planned(cat, this.sal(db, x, u)) || 0) -
+          this.spent(db, u, x, cat.id),
+        0,
+      );
+  },
+  savings: (db, u, m) => Engine.sal(db, m, u) - Engine.spent(db, u, m),
+  regul(db, m) {
+    // > 0 : Madame doit à Monsieur
+    const c = db.expenses.filter((e) => e.isCommon && e.date.startsWith(m));
+    const total = c.reduce((s, e) => s + e.amount, 0),
+      payeMadame = c
+        .filter((e) => e.payer === "Madame")
+        .reduce((s, e) => s + e.amount, 0);
+    const r = this.ratio(db, m);
+    return { total, ratio: r, solde: total * r.Madame - payeMadame };
+  },
+  series: (db) =>
+    db.months.map((m) => {
+      const o = {
+        month: m,
+        salMonsieur: Engine.sal(db, m, "Monsieur"),
+        salMadame: Engine.sal(db, m, "Madame"),
+        expMonsieur: Engine.spent(db, "Monsieur", m),
+        expMadame: Engine.spent(db, "Madame", m),
+      };
+      return {
+        ...o,
+        salEnsemble: o.salMonsieur + o.salMadame,
+        expEnsemble: o.expMonsieur + o.expMadame,
+      };
+    }),
+};
+
+/* ===================== Graphique SVG ===================== */
+function lineChart(series, lines) {
+  const W = 520,
+    H = 220,
+    L = 50,
+    R = 20,
+    T = 18,
+    B = 32,
+    pw = W - L - R,
+    ph = H - T - B;
+  const max =
+    Math.max(100, ...series.flatMap((p) => lines.map((l) => p[l.key]))) * 1.12;
+  const x = (i) =>
+      series.length < 2 ? L + pw / 2 : L + (i / (series.length - 1)) * pw,
+    y = (v) => T + ph - (v / max) * ph;
+  let g = "";
+  for (let k = 0; k <= 4; k++) {
+    const v = (max / 4) * k;
+    g += `<line x1="${L}" y1="${y(v)}" x2="${W - R}" y2="${y(v)}" stroke="currentColor" stroke-opacity=".12" stroke-dasharray="4 4"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="currentColor" opacity=".65">${Math.round(v)}€</text>`;
+  }
+  g += series
+    .map(
+      (p, i) =>
+        `<text x="${x(i)}" y="${H - 8}" text-anchor="middle" font-size="11" fill="currentColor" opacity=".75">${p.month}</text>`,
+    )
+    .join("");
+  g += lines
+    .map(
+      (l) =>
+        `<polyline fill="none" stroke="${l.color}" stroke-width="3" stroke-linejoin="round" points="${series.map((p, i) => `${x(i)},${y(p[l.key])}`).join(" ")}"/>` +
+        series
+          .map(
+            (p, i) =>
+              `<circle cx="${x(i)}" cy="${y(p[l.key])}" r="4.5" fill="${l.color}"><title>${l.label} (${p.month}) : ${fmtEur(p[l.key])}</title></circle>`,
+          )
+          .join(""),
+    )
+    .join("");
+  return `<div class="chart"><svg viewBox="0 0 ${W} ${H}">${g}</svg><div class="legend">${lines.map((l) => `<span><i style="background:${l.color}"></i>${l.label}</span>`).join("")}</div></div>`;
 }
 
-chargerScript('https://apis.google.com/js/api.js')
-    .then(() => gapiLoaded())
-    .catch(err => afficherMessage(err.message));
+/* ===================== Vues ===================== */
+function renderNav() {
+  const { db, month, user, tab, sub, csub } = state,
+    i = db.months.indexOf(month);
+  $("mois-label").textContent = titreMois(month);
+  $("prev").disabled = i <= 0;
+  $("next").disabled = i >= db.months.length - 1;
+  document
+    .querySelectorAll(".user-switch button")
+    .forEach((b) => b.classList.toggle("active", b.dataset.user === user));
+  const btns = (list, cur, attr) =>
+    list
+      .map(
+        ([id, label]) =>
+          `<button class="${cur === id ? "active" : ""}" ${attr}="${id}">${label}</button>`,
+      )
+      .join("");
+  $("tabs").innerHTML = btns(
+    [
+      ["solo", "👤 Solo"],
+      ["commun", "👥 Commun"],
+    ],
+    tab,
+    "data-tab",
+  );
+  $("subtabs").innerHTML =
+    tab === "solo"
+      ? btns(
+          [
+            ["repartition", "Répartition"],
+            ["saisie", "Saisie"],
+            ["detail", "Détail"],
+          ],
+          sub,
+          "data-sub",
+        )
+      : btns(
+          [
+            ["regul", "Régul & courbes"],
+            ["detail", "Détail"],
+          ],
+          csub,
+          "data-csub",
+        );
+}
 
-chargerScript('https://accounts.google.com/gsi/client')
-    .then(() => gisLoaded())
-    .catch(err => afficherMessage(err.message));
+function vueSolo() {
+  const { db, user, month, sub } = state,
+    salaire = Engine.sal(db, month, user),
+    ep = Engine.savings(db, user, month);
+  const bandeau = `<div class="savings"><div><strong>Épargne automatique fin de mois (${user})</strong><div class="muted" style="font-size:13px">Salaire (${fmtEur(salaire)}) − dépenses imputées</div></div>
+        <div class="val" style="color:${ep >= 0 ? "var(--good)" : "var(--bad)"}">${ep >= 0 ? "+" : ""}${fmtEur(ep)}</div></div>`;
+
+  if (sub === "repartition") {
+    return (
+      bandeau +
+      '<div class="bento">' +
+      db.categories
+        .map((cat) => {
+          const prevu = Engine.planned(cat, salaire),
+            cag = Engine.cagnotte(db, user, cat, month);
+          const lignes = db.expenses.filter(
+            (e) =>
+              e.date.startsWith(month) &&
+              e.categoryId === cat.id &&
+              (e.isCommon || e.payer === user),
+          );
+          const depense = lignes.reduce(
+            (s, e) => s + Engine.share(db, e, user),
+            0,
+          );
+          const pct = prevu ? Math.min(100, (depense / prevu) * 100) : 0;
+          return `<article class="tile p${cat.pastel}">
+                <div style="display:flex;justify-content:space-between;gap:8px"><h3>${esc(cat.name)}</h3>
+                ${cag !== null ? `<span class="badge ${cag < 0 ? "neg" : "pos"}">Cagnotte : ${cag >= 0 ? "+" : ""}${fmtEur(cag)}</span>` : ""}</div>
+                <div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-size:24px;font-weight:700">${fmtEur(depense)}</span>
+                <span class="muted" style="font-size:13px">${prevu !== null ? "Prévu : " + fmtEur(prevu) : "Sans budget fixe"}</span></div>
+                ${prevu !== null ? `<div class="track"><div class="fill ${depense > prevu ? "over" : ""}" style="width:${pct}%"></div></div>` : ""}
+                ${
+                  lignes.length
+                    ? `<ul class="mini">${lignes.map((e) => `<li><span><strong>${esc(e.label)}</strong><br><small class="muted">${jourSemaine(e.date)} ${e.isCommon ? '<span class="badge">Commun</span>' : ""}</small></span><strong>${fmtEur(Engine.share(db, e, user))}</strong></li>`).join("")}</ul>`
+                    : '<p class="muted" style="font-size:13px">Aucune dépense ce mois-ci.</p>'
+                }</article>`;
+        })
+        .join("") +
+      "</div>"
+    );
+  }
+
+  if (sub === "saisie") {
+    const auj = new Date().toISOString().slice(0, 10),
+      dateDef = auj.startsWith(month) ? auj : month + "-15";
+    return (
+      bandeau +
+      `<div style="display:grid;gap:16px">
+            <section class="tile"><h3>Salaire de ${user} (${titreMois(month)})</h3>
+                <form id="salaryForm" class="form" style="max-width:460px"><label class="field">Montant net mensuel (€)<input id="salaryInput" type="number" step="0.01" min="0" inputmode="decimal" value="${salaire}" required></label>
+                <button class="btn-primary">Enregistrer</button></form><p class="statut" id="statut-sal" role="status"></p></section>
+            <section class="tile"><h3>Nouvelle dépense (${user})</h3>
+                <form id="expenseForm" class="form">
+                    <label class="field">Date<input id="expDate" type="date" value="${dateDef}" required></label>
+                    <label class="field">Libellé<input id="expLabel" type="text" placeholder="Ex : Courses, cinéma…" required></label>
+                    <label class="field">Montant (€)<input id="expAmount" type="number" step="0.01" min="0.01" inputmode="decimal" required></label>
+                    <label class="field">Catégorie<select id="expCat">${db.categories.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("")}</select></label>
+                    <label class="field check"><input id="expCommon" type="checkbox">Dépense commune</label>
+                    <button class="btn-primary">Ajouter</button></form><p class="statut" id="statut-dep" role="status"></p></section></div>`
+    );
+  }
+
+  const liste = db.expenses
+    .filter((e) => e.date.startsWith(month) && (e.isCommon || e.payer === user))
+    .sort((a, b) => b.date.localeCompare(a.date));
+  return (
+    bandeau +
+    tableauDepenses(
+      `Détail des dépenses · ${user} (${titreMois(month)})`,
+      liste,
+      true,
+    )
+  );
+}
+
+function tableauDepenses(titre, liste, avecPart) {
+  const { db, user } = state;
+  return `<div class="tile table-wrap"><h3>${titre}</h3><table><thead><tr><th>Date</th><th>Libellé</th><th>Catégorie</th><th>Payé par</th><th>Montant</th>${avecPart ? `<th>Part ${user}</th>` : ""}<th></th></tr></thead><tbody>
+        ${
+          liste.length
+            ? liste
+                .map(
+                  (
+                    e,
+                  ) => `<tr><td>${e.date}</td><td><strong>${esc(e.label)}</strong> ${e.isCommon ? '<span class="badge">Commun</span>' : ""}</td>
+            <td>${esc(db.categories.find((c) => c.id === e.categoryId)?.name || e.categoryId)}</td><td>${esc(e.payer)}</td><td>${fmtEur(e.amount)}</td>
+            ${avecPart ? `<td><strong>${fmtEur(Engine.share(db, e, user))}</strong></td>` : ""}
+            <td><button class="btn-danger" data-del="${e.row}" title="Supprimer">🗑</button></td></tr>`,
+                )
+                .join("")
+            : `<tr><td colspan="7" class="muted" style="text-align:center">Aucune dépense ce mois-ci.</td></tr>`
+        }</tbody></table></div>`;
+}
+
+function vueCommun() {
+  const { db, month, csub } = state,
+    r = Engine.regul(db, month),
+    d = Math.abs(r.solde);
+  const cls = d < 0.01 ? "ok" : r.solde > 0 ? "madame" : "monsieur";
+  const txt =
+    d < 0.01
+      ? "Les comptes sont équilibrés"
+      : `Régul : ${r.solde > 0 ? "Madame doit" : "Monsieur doit"} ${fmtEur(d)} à ${r.solde > 0 ? "Monsieur" : "Madame"}`;
+  const banniere = `<div class="regul ${cls}">${txt}</div>`;
+  if (csub === "regul") {
+    const s = Engine.series(db),
+      L = (k, label, color) => ({ key: k, label, color });
+    return (
+      banniere +
+      `<div class="charts">
+            <section class="tile"><h3>Revenus mensuels</h3>${lineChart(s, [L("salMadame", "Madame", "#db2777"), L("salMonsieur", "Monsieur", "#2563eb"), L("salEnsemble", "Ensemble", "#14804a")])}</section>
+            <section class="tile"><h3>Dépenses mensuelles</h3>${lineChart(s, [L("expMadame", "Madame", "#db2777"), L("expMonsieur", "Monsieur", "#2563eb"), L("expEnsemble", "Ensemble", "#f59e0b")])}</section></div>`
+    );
+  }
+  const liste = db.expenses
+    .filter((e) => e.isCommon && e.date.startsWith(month))
+    .sort((a, b) => b.date.localeCompare(a.date));
+  return (
+    banniere +
+    tableauDepenses(
+      `Dépenses communes (${titreMois(month)}) · prorata Monsieur ${Math.round(r.ratio.Monsieur * 100)} % / Madame ${Math.round(r.ratio.Madame * 100)} %`,
+      liste,
+      false,
+    )
+  );
+}
+
+function render() {
+  if (!state.db) return;
+  if (!state.db.months.includes(state.month))
+    state.month = state.db.months.at(-1);
+  renderNav();
+  $("view").innerHTML = state.tab === "solo" ? vueSolo() : vueCommun();
+}
+const afficher = (txt, cls = "muted") => {
+  $("view").innerHTML = `<p class="${cls}">${esc(txt)}</p>`;
+};
+
+async function refresh({ loader = true } = {}) {
+  if (loader)
+    $("view").innerHTML =
+      '<div class="loader" role="status" aria-label="Chargement"></div>';
+  try {
+    state.db = await Sheets.loadAll();
+    render();
+  } catch (err) {
+    if (err?.status === 401) deconnecter();
+    afficher(messageErreur(err), "statut erreur");
+  }
+}
+// Exécute une écriture puis recharge ; retourne un message d’erreur éventuel
+async function action(fn, idStatut) {
+  try {
+    await fn();
+    await refresh({ loader: false });
+  } catch (err) {
+    const el = $(idStatut);
+    if (el) {
+      el.textContent = messageErreur(err);
+      el.className = "statut erreur";
+    } else afficher(messageErreur(err), "statut erreur");
+  }
+}
+
+/* ===================== Événements ===================== */
+document.addEventListener("click", (e) => {
+  const t = e.target,
+    s = state;
+  if (t.closest("#prev, #next") && s.db) {
+    s.month =
+      s.db.months[
+        s.db.months.indexOf(s.month) + (t.closest("#prev") ? -1 : 1)
+      ] || s.month;
+    render();
+    return;
+  }
+  const pick = (sel, fn) => {
+    const b = t.closest(sel);
+    if (b) {
+      fn(b);
+      render();
+    }
+  };
+  pick(".user-switch button", (b) => (s.user = b.dataset.user));
+  pick("[data-tab]", (b) => (s.tab = b.dataset.tab));
+  pick("[data-sub]", (b) => (s.sub = b.dataset.sub));
+  pick("[data-csub]", (b) => (s.csub = b.dataset.csub));
+  const del = t.closest("[data-del]");
+  if (del && confirm("Supprimer cette dépense ?"))
+    action(() => Sheets.deleteExpense(+del.dataset.del));
+});
+
+document.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const bouton = e.target.querySelector("button");
+  bouton.disabled = true;
+  if (e.target.id === "salaryForm")
+    action(
+      () =>
+        Sheets.setSalary(
+          state.month,
+          state.user,
+          Number($("salaryInput").value) || 0,
+        ),
+      "statut-sal",
+    );
+  if (e.target.id === "expenseForm") {
+    const date = $("expDate").value,
+      exp = {
+        date,
+        label: $("expLabel").value.trim(),
+        amount: parseFloat($("expAmount").value),
+        categoryId: $("expCat").value,
+        isCommon: $("expCommon").checked,
+        payer: state.user,
+      };
+    action(async () => {
+      await Sheets.addExpense(exp);
+      state.month = date.slice(0, 7);
+      state.sub = "repartition";
+    }, "statut-dep");
+  }
+});
+
+/* ===================== Authentification Google (inchangée) ===================== */
+const authBtn = $("authorize_button"),
+  signoutBtn = $("signout_button");
+let tokenClient,
+  gapiInited = false,
+  gisInited = false;
+authBtn.style.visibility = signoutBtn.style.visibility = "hidden";
+authBtn.addEventListener("click", handleAuthClick);
+signoutBtn.addEventListener("click", handleSignoutClick);
+
+function gapiLoaded() {
+  gapi.load("client", async () => {
+    await gapi.client.init({ apiKey: API_KEY, discoveryDocs: [DISCOVERY_DOC] });
+    try {
+      const saved = JSON.parse(localStorage.getItem(CLE_TOKEN) || "null");
+      if (saved && saved.expires_at > Date.now())
+        gapi.client.setToken(saved.token);
+    } catch (e) {}
+    gapiInited = true;
+    maybeEnableButtons();
+  });
+}
+function gisLoaded() {
+  tokenClient = google.accounts.oauth2.initTokenClient({
+    client_id: CLIENT_ID,
+    scope: SCOPES,
+    callback: "",
+  });
+  gisInited = true;
+  maybeEnableButtons();
+}
+function maybeEnableButtons() {
+  if (!(gapiInited && gisInited)) return;
+  authBtn.style.visibility = "visible";
+  if (gapi.client.getToken()) {
+    signoutBtn.style.visibility = "visible";
+    authBtn.innerText = "Refresh";
+    refresh();
+  }
+}
+function handleAuthClick() {
+  tokenClient.callback = async (resp) => {
+    if (resp.error !== undefined) throw resp;
+    signoutBtn.style.visibility = "visible";
+    authBtn.innerText = "Refresh";
+    localStorage.setItem(
+      CLE_TOKEN,
+      JSON.stringify({
+        token: gapi.client.getToken(),
+        expires_at: Date.now() + (Number(resp.expires_in) - 60) * 1000,
+      }),
+    );
+    await refresh();
+  };
+  tokenClient.requestAccessToken({
+    prompt: gapi.client.getToken() === null ? "consent" : "",
+  });
+}
+function deconnecter() {
+  gapi.client.setToken("");
+  localStorage.removeItem(CLE_TOKEN);
+  authBtn.innerText = "Authorize";
+  signoutBtn.style.visibility = "hidden";
+}
+function handleSignoutClick() {
+  const token = gapi.client.getToken();
+  if (token !== null) {
+    google.accounts.oauth2.revoke(token.access_token);
+    deconnecter();
+    state.db = null;
+    afficher("Déconnecté. Cliquez sur Authorize pour recharger les données.");
+  }
+}
+
+function chargerScript(src) {
+  return new Promise((ok, ko) => {
+    const s = document.createElement("script");
+    s.src = src;
+    s.onload = ok;
+    s.onerror = () =>
+      ko(
+        new Error(
+          `Impossible de charger ${src} (bloqueur de publicités ou réseau ?)`,
+        ),
+      );
+    document.head.appendChild(s);
+  });
+}
+chargerScript("https://apis.google.com/js/api.js")
+  .then(gapiLoaded)
+  .catch((err) => afficher(err.message));
+chargerScript("https://accounts.google.com/gsi/client")
+  .then(gisLoaded)
+  .catch((err) => afficher(err.message));

@@ -1,591 +1,488 @@
 :root {
-    --fond: #333;
-    --surface: #222;
-    --trait: #444;
-    --texte: #f2f2f2;
-    --texte-doux: #b5b5b5;
-    --rose: #ff9ac8;
-    --bleu: #7ab8ff;
-    --vert: #2ea043;
+    --bg: #fffaf2;
+    --surface: #fff;
+    --alt: #f7f3eb;
+    --ink: #1f1f24;
+    --muted: rgba(31, 31, 36, .62);
+    --border: #1f1f24;
+    --bw: 1.5px;
+    --r: 22px;
+    --c1: #ffd6e0;
+    --c2: #d3ecff;
+    --c3: #fff0b3;
+    --c4: #d6f5cb;
+    --c5: #e6dbff;
+    --c6: #ffdcbd;
+    --good: #14804a;
+    --bad: #c92a2a;
+    --monsieur: #2563eb;
+    --madame: #db2777
+}
+
+@media(prefers-color-scheme:dark) {
+    :root {
+        --bg: #14141b;
+        --surface: #1e1e28;
+        --alt: #272734;
+        --ink: #f3f3f8;
+        --muted: rgba(243, 243, 248, .62);
+        --border: rgba(255, 255, 255, .16);
+        --bw: 1px;
+        --c1: #3b2430;
+        --c2: #1f3347;
+        --c3: #3d351d;
+        --c4: #1f3a26;
+        --c5: #2f2647;
+        --c6: #422b1d
+    }
 }
 
 * {
-    box-sizing: border-box;
+    box-sizing: border-box
 }
 
 body {
     margin: 0;
-    padding: 10px 14px 30px;
-    background-color: var(--fond);
-    color: var(--texte);
-    font-family: system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    line-height: 1.45
 }
 
-button {
-    font: inherit;
-    color: inherit;
-    background: #444;
-    border: 1px solid #666;
-    border-radius: 6px;
-    padding: 6px 12px;
-    cursor: pointer;
+.app {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 24px 18px 64px
 }
 
-button:hover {
-    background: #555;
+.muted {
+    color: var(--muted)
 }
 
-button:focus-visible {
-    outline: 2px solid var(--bleu);
-    outline-offset: 2px;
-}
-
-/* ---------- Barre du haut ---------- */
-.barre {
+.topbar {
     display: flex;
     flex-wrap: wrap;
-    align-items: flex-end;
+    align-items: center;
     justify-content: space-between;
-    gap: 10px;
-    border-bottom: 1px solid var(--trait);
-    margin-bottom: 18px;
+    gap: 16px;
+    margin-bottom: 22px
 }
 
-.onglets {
-    display: flex;
-    gap: 4px;
+.brand h1 {
+    margin: 0;
+    font-size: 30px;
+    letter-spacing: -.8px
 }
 
-.onglet {
+.brand small {
+    opacity: .7;
+    font-size: 13px
+}
+
+.month-switcher,
+.user-switch {
+    display: inline-flex;
+    align-items: center;
+    background: var(--surface);
+    border: var(--bw) solid var(--border);
+    border-radius: 99px
+}
+
+.month-switcher {
+    gap: 12px;
+    padding: 6px 14px
+}
+
+.month-switcher button {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    border: 1px solid var(--border);
+    background: var(--alt);
+    color: var(--ink);
+    font-size: 18px;
+    cursor: pointer
+}
+
+.month-switcher button:disabled {
+    opacity: .35;
+    cursor: not-allowed
+}
+
+.month-label {
+    font-size: 20px;
+    font-weight: 700;
+    min-width: 160px;
+    text-align: center;
+    text-transform: capitalize
+}
+
+.user-switch {
+    padding: 4px;
+    gap: 4px
+}
+
+.user-switch button {
+    border: 0;
     background: none;
-    border: none;
-    border-bottom: 3px solid transparent;
-    border-radius: 0;
-    padding: 10px 16px;
-    color: var(--texte-doux);
-}
-
-.onglet:hover {
-    background: none;
-    color: var(--texte);
-}
-
-.onglet.actif {
-    color: var(--texte);
+    color: var(--ink);
+    padding: 8px 16px;
+    border-radius: 99px;
     font-weight: 600;
-    border-bottom-color: var(--vert);
+    cursor: pointer
+}
+
+.user-switch button.active[data-user=Monsieur] {
+    background: var(--monsieur);
+    color: #fff
+}
+
+.user-switch button.active[data-user=Madame] {
+    background: var(--madame);
+    color: #fff
 }
 
 .auth {
     display: flex;
-    gap: 6px;
-    padding-bottom: 6px;
+    gap: 8px
 }
 
-.vue[hidden] {
-    display: none;
-}
-
-.info {
-    color: var(--texte-doux);
-}
-
-/* ---------- Tableau de bord ---------- */
-.mois-titre {
-    margin: 0 0 20px;
-    font-size: 2rem;
-    font-weight: 600;
-}
-
-.grille {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
-    gap: 16px;
-    max-width: 1100px;
-}
-
-.bloc {
+.btn,
+.btn-primary {
+    height: 40px;
+    padding: 0 18px;
+    border-radius: 12px;
+    border: var(--bw) solid var(--border);
     background: var(--surface);
-    border: 1px solid var(--trait);
+    color: var(--ink);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer
+}
+
+.btn-primary {
+    background: var(--ink);
+    color: var(--bg)
+}
+
+.btn-danger {
+    background: none;
+    border: 1px solid rgba(201, 42, 42, .4);
+    color: var(--bad);
     border-radius: 8px;
-    padding: 18px 20px;
+    padding: 4px 8px;
+    cursor: pointer
 }
 
-.bloc.large {
-    grid-column: 1 / -1;
-}
-
-.bloc h2 {
-    margin: 0 0 10px;
-    font-size: 1.05rem;
-    font-weight: 600;
-}
-
-/* Légende des graphiques */
-.legende {
+.tabs {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px 18px;
-    margin-bottom: 8px;
-    font-size: 0.85rem;
-    color: var(--texte-doux);
+    gap: 8px;
+    margin-bottom: 16px
 }
 
-.legende span::before {
-    content: "";
-    display: inline-block;
-    width: 18px;
-    height: 3px;
-    margin-right: 6px;
-    vertical-align: middle;
-    background: var(--c);
+.tabs button {
+    border: var(--bw) solid var(--border);
+    background: var(--surface);
+    color: var(--ink);
+    padding: 9px 18px;
+    border-radius: 99px;
+    font-weight: 600;
+    cursor: pointer
 }
 
-/* Graphiques SVG */
-.graph {
-    display: block;
-    width: 100%;
-    height: auto;
+.tabs button.active {
+    background: var(--ink);
+    color: var(--bg)
 }
 
-.graph .g {
-    stroke: #3d3d3d;
-    stroke-width: 1;
+.tabs.sub {
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--border)
 }
 
-.graph text {
-    fill: var(--texte-doux);
-    font-size: 11px;
+.tabs.sub button {
+    border-color: transparent;
+    background: var(--alt);
+    border-radius: 12px;
+    padding: 7px 14px;
+    font-size: 13.5px
 }
 
-.graph text.mc {
-    fill: var(--texte);
+.tabs.sub button.active {
+    background: var(--surface);
+    color: var(--ink);
+    border-color: var(--border)
+}
+
+.tile {
+    background: var(--surface);
+    border: var(--bw) solid var(--border);
+    border-radius: var(--r);
+    padding: 20px
+}
+
+.tile h3 {
+    margin: 0 0 10px
+}
+
+.p1 {
+    background: var(--c1)
+}
+
+.p2 {
+    background: var(--c2)
+}
+
+.p3 {
+    background: var(--c3)
+}
+
+.p4 {
+    background: var(--c4)
+}
+
+.p5 {
+    background: var(--c5)
+}
+
+.p6 {
+    background: var(--c6)
+}
+
+.bento {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    gap: 16px
+}
+
+.savings {
+    border: var(--bw) solid var(--border);
+    border-radius: var(--r);
+    padding: 14px 20px;
+    margin-bottom: 18px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px
+}
+
+.savings .val {
+    font-size: 20px;
+    font-weight: 700
+}
+
+.regul {
+    border-radius: var(--r);
+    padding: 16px 22px;
+    margin-bottom: 18px;
+    font-size: 18px;
     font-weight: 700;
+    text-align: center;
+    border: var(--bw) solid currentColor
 }
 
-.graph circle {
-    stroke: var(--surface);
-    stroke-width: 2;
+.regul.madame {
+    background: rgba(219, 39, 119, .12);
+    color: #be185d
 }
 
-/* Mois en cours */
-.mois-cols {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
-    gap: 28px;
+.regul.monsieur {
+    background: rgba(37, 99, 235, .12);
+    color: #1d4ed8
 }
 
-.vs {
-    display: grid;
-    gap: 18px;
-    align-content: start;
+.regul.ok {
+    background: rgba(20, 128, 74, .12);
+    color: var(--good)
 }
 
-.vs-ligne .entete {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    gap: 2px 12px;
-    margin-bottom: 6px;
-    font-variant-numeric: tabular-nums;
-}
-
-.vs-ligne .nom {
-    font-weight: 600;
-    color: var(--c);
-}
-
-.piste {
-    height: 14px;
-    background: #3a3a3a;
-    border-radius: 7px;
+.track {
+    height: 10px;
+    background: rgba(127, 127, 127, .2);
+    border-radius: 99px;
     overflow: hidden;
+    margin: 10px 0
 }
 
-.piste>i {
-    display: block;
+.fill {
     height: 100%;
-    background: var(--c);
-    border-radius: 7px;
+    background: var(--ink);
+    border-radius: 99px
 }
 
-.reste {
-    margin-top: 4px;
-    font-size: 0.85rem;
-    color: var(--texte-doux);
+.fill.over {
+    background: var(--bad)
 }
 
-.reste.neg {
-    color: #ff7b72;
-}
-
-.equilibrage h3 {
-    margin: 0 0 4px;
-    font-size: 0.95rem;
+.badge {
+    display: inline-block;
+    padding: 3px 9px;
+    border-radius: 99px;
+    font-size: 12px;
     font-weight: 600;
-    color: var(--texte-doux);
+    background: var(--surface);
+    border: 1px solid var(--border)
 }
 
-.equilibrage .montant {
-    font-size: 2.2rem;
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
+.badge.pos {
+    color: var(--good);
+    border-color: var(--good)
 }
 
-.equilibrage p {
-    margin: 4px 0 14px;
+.badge.neg {
+    color: var(--bad);
+    border-color: var(--bad)
 }
 
-.madame-txt {
-    color: var(--rose);
+.mini {
+    list-style: none;
+    padding: 0;
+    margin: 12px 0 0;
+    border-top: 1px dashed rgba(127, 127, 127, .35)
 }
 
-.monsieur-txt {
-    color: var(--bleu);
-}
-
-.detail {
-    margin: 0;
-}
-
-.detail>div {
+.mini li {
     display: flex;
     justify-content: space-between;
-    gap: 12px;
-    padding: 7px 10px;
-    border-radius: 4px;
-    margin-bottom: 4px;
-    font-size: 0.9rem;
-    font-variant-numeric: tabular-nums;
+    padding: 7px 0;
+    font-size: 13.5px;
+    border-bottom: 1px dashed rgba(127, 127, 127, .2)
 }
 
-.detail dt,
-.detail dd {
-    margin: 0;
+.form {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 14px;
+    align-items: end
 }
 
-.detail .madame {
-    color: var(--rose);
-    background: rgba(255, 105, 180, 0.10);
+.field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--muted)
 }
 
-.detail .monsieur {
-    color: var(--bleu);
-    background: rgba(70, 130, 255, 0.10);
+.field input,
+.field select {
+    height: 42px;
+    padding: 0 12px;
+    border-radius: 12px;
+    border: 1.5px solid var(--border);
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit
 }
 
-
-/* ---------- Détails ---------- */
-#content {
-    overflow-x: auto;
+.field.check {
+    flex-direction: row;
+    align-items: center;
+    height: 42px;
+    gap: 8px;
+    padding: 0 12px;
+    border: 1.5px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface)
 }
 
-.tableau-moderne {
+.field.check input {
+    height: 16px;
+    width: 16px
+}
+
+.table-wrap {
+    overflow-x: auto
+}
+
+table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 12px;
-    white-space: nowrap;
-    background-color: var(--surface);
+    font-size: 14px
 }
 
-.tableau-moderne td {
-    padding: 3px 6px;
-    text-align: right;
-    border: 1px solid var(--trait);
-}
-
-/* Première colonne figée à gauche */
-.tableau-moderne td:first-child {
+th,
+td {
     text-align: left;
-    font-weight: bold;
-    position: sticky;
-    left: 0;
-    background-color: var(--surface);
+    padding: 11px 10px;
+    border-bottom: 1px solid rgba(127, 127, 127, .22)
 }
 
-.madame {
-    color: var(--rose);
-    background-color: rgba(255, 105, 180, 0.08);
+th {
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: .4px;
+    color: var(--muted)
 }
 
-.monsieur {
-    color: var(--bleu);
-    background-color: rgba(70, 130, 255, 0.08);
+.charts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+    gap: 18px
 }
 
-.mois-head {
-    text-align: center !important;
-    font-weight: bold;
-    background-color: #555;
+.chart svg {
+    width: 100%;
+    height: 230px;
+    display: block;
+    overflow: visible
 }
 
-.mois-courant {
-    background-color: rgba(46, 160, 67, 0.35);
+.legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    font-size: 13px;
+    margin-top: 8px
 }
 
-.mois-head.mois-courant {
-    background-color: var(--vert);
+.legend i {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    margin-right: 6px
 }
 
-/* Lignes Total, Théorique, Equilibrage... : pas de couleur */
-.neutre {
-    color: var(--texte);
-    background-color: transparent;
-}
-
-.neutre.fusion {
-    text-align: center;
-}
-
-/* ===== À AJOUTER À LA FIN DE style.css ===== */
-
-button:disabled {
-    opacity: 0.5;
-    cursor: default;
-}
-
-/* Messages de retour (succès / erreur) */
 .statut {
-    min-height: 1.2em;
-    margin: 8px 0 0;
-    font-size: 0.85rem;
-    color: var(--texte-doux, #b5b5b5);
-}
-
-.statut.ok {
-    color: #56d364;
+    font-size: 13px;
+    margin: 10px 0 0
 }
 
 .statut.erreur {
-    color: #ff7b72;
+    color: var(--bad)
 }
 
-/* Bouton "Marquer comme réglé" sous l'équilibrage */
-.regle {
-    margin-top: 14px;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 10px;
+.statut.ok {
+    color: var(--good)
 }
 
-.regle .statut {
-    flex-basis: 100%;
-    margin: 0;
-}
-
-.badge-regle {
-    padding: 4px 10px;
-    border-radius: 999px;
-    background: rgba(46, 160, 67, 0.25);
-    color: #56d364;
-    font-weight: 600;
-    font-size: 0.9rem;
-}
-
-button.secondaire {
-    background: none;
-    color: var(--texte-doux, #b5b5b5);
-}
-
-/* Formulaire "Ajouter une dépense" */
-.form-depense {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    gap: 14px 20px;
-}
-
-.form-depense fieldset {
-    border: none;
-    margin: 0;
-    padding: 0;
-    display: flex;
-    gap: 8px;
-}
-
-.form-depense legend,
-.champ>span {
-    display: block;
-    margin-bottom: 4px;
-    padding: 0;
-    font-size: 0.85rem;
-    color: var(--texte-doux, #b5b5b5);
-}
-
-.champ input {
-    display: block;
-    width: 150px;
-    padding: 7px 10px;
-    font: inherit;
-    color: inherit;
-    background: #2b2b2b;
-    border: 1px solid #666;
-    border-radius: 6px;
-}
-
-.champ input:focus-visible {
-    outline: 2px solid var(--bleu, #7ab8ff);
-    outline-offset: 1px;
-}
-
-.puce {
-    position: relative;
-}
-
-.puce input {
-    position: absolute;
-    opacity: 0;
-    inset: 0;
-    cursor: pointer;
-}
-
-.puce span {
-    display: block;
-    padding: 7px 14px;
-    border: 1px solid #666;
-    border-radius: 6px;
-    color: var(--texte-doux, #b5b5b5);
-}
-
-.puce input:focus-visible+span {
-    outline: 2px solid var(--bleu, #7ab8ff);
-    outline-offset: 2px;
-}
-
-.puce-madame input:checked+span {
-    color: var(--rose, #ff9ac8);
-    border-color: var(--rose, #ff9ac8);
-    background: rgba(255, 105, 180, 0.12);
-}
-
-.puce-monsieur input:checked+span {
-    color: var(--bleu, #7ab8ff);
-    border-color: var(--bleu, #7ab8ff);
-    background: rgba(70, 130, 255, 0.12);
-}
-
-.form-depense .statut {
-    flex-basis: 100%;
-    margin: 0;
-}
-
-
-/* Tableau de bord : contenu principal à gauche, ajout de dépense à droite */
-.tableau-layout {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 280px;
-    gap: 16px;
-    align-items: start;
-    max-width: 1450px;
-}
-
-.tableau-layout .grille {
-    max-width: none;
-}
-
-.colonne-droite {
-    position: sticky;
-    top: 10px;
-}
-
-/* Sur écran étroit, l'encart repasse sous le reste */
-@media (max-width: 1100px) {
-    .tableau-layout {
-        grid-template-columns: 1fr;
-    }
-
-    .colonne-droite {
-        position: static;
-    }
-}
-
-/* Formulaire empilé dans la colonne de droite */
-.colonne-droite .form-depense {
-    flex-direction: column;
-    align-items: stretch;
-}
-
-.colonne-droite .champ input {
-    width: 100%;
-    box-sizing: border-box;
-}
-
-.colonne-droite .form-depense fieldset {
-    flex-wrap: wrap;
-}
-
-/* Détails : mois réglé (case "Reglé ?" en vert) */
-.neutre.regle-ok {
-    background-color: rgba(46, 160, 67, 0.55);
-}
-
-/* Bouton "Réglé" sur chaque ligne de mois */
-.detail button.mini {
-    padding: 2px 10px;
-    font-size: 0.8rem;
-    white-space: nowrap;
-}
-
-.detail>div {
-    align-items: center;
-}
-
-/* Loader : chargement de toute la page */
 .loader {
-    width: 44px;
-    height: 44px;
-    margin: 80px auto;
-    border: 4px solid #555;
-    border-top-color: var(--vert, #2ea043);
+    width: 34px;
+    height: 34px;
+    margin: 40px auto;
+    border: 4px solid rgba(127, 127, 127, .25);
+    border-top-color: var(--ink);
     border-radius: 50%;
-    animation: tourne 0.8s linear infinite;
+    animation: spin .8s linear infinite
 }
 
-@keyframes tourne {
+@keyframes spin {
     to {
-        transform: rotate(360deg);
+        transform: rotate(360deg)
     }
 }
 
-/* Shimmer : chargement d'un encart seulement */
-.shimmer {
-    position: relative;
-    overflow: hidden;
-    pointer-events: none;
-}
-
-.shimmer>* {
-    opacity: 0.35;
-}
-
-.shimmer::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(100deg,
-            transparent 20%,
-            rgba(255, 255, 255, 0.14) 50%,
-            transparent 80%);
-    transform: translateX(-100%);
-    animation: balayage 1.3s ease-in-out infinite;
-}
-
-@keyframes balayage {
-    to {
-        transform: translateX(100%);
-    }
-}
-
-/* Mouvement réduit : le loader tourne plus lentement, le shimmer devient un simple voile fixe */
-@media (prefers-reduced-motion: reduce) {
-    .loader {
-        animation-duration: 2.5s;
+@media(max-width:700px) {
+    .charts {
+        grid-template-columns: 1fr
     }
 
-    .shimmer::after {
-        animation: none;
-        transform: none;
-        background: rgba(255, 255, 255, 0.06);
+    .month-label {
+        min-width: 120px;
+        font-size: 17px
     }
 }
