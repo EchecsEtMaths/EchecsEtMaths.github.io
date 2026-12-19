@@ -74,6 +74,11 @@ const state = {
 };
 
 /* ===================== Couche données : Google Sheets ===================== */
+// Une date collée dans Google Sheets devient un numéro de série : on accepte les deux formats
+const isoDate = (v) =>
+  typeof v === "number"
+    ? new Date(Date.UTC(1899, 11, 30) + v * 864e5).toISOString().slice(0, 10)
+    : String(v).slice(0, 10);
 const rng = (t, r) => `'${t}'!${r}`;
 const api = () => gapi.client.sheets.spreadsheets;
 
@@ -149,7 +154,7 @@ const Sheets = {
     const expenses = dep
       .map((l, i) => ({
         id: l[0],
-        date: String(l[1]),
+        date: isoDate(l[1]),
         label: l[2],
         amount: +l[3] || 0,
         categoryId: l[4],
