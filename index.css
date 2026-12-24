@@ -74,23 +74,23 @@ body {
 }
 
 ..w-finances {
-    --tc: var(--c1)
-}
-
-.w-budget {
     --tc: var(--c2)
 }
 
-.w-bag {
+.w-budget {
     --tc: var(--c3)
 }
 
-.w-quests {
+.w-bag {
     --tc: var(--c4)
 }
 
-.w-people {
+.w-quests {
     --tc: var(--c5)
+}
+
+.w-people {
+    --tc: var(--c6)
 }
 
 /* ===== RAIL (fixe, défile s'il y a trop d'icônes) ===== */
