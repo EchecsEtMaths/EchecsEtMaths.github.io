@@ -73,6 +73,10 @@ body {
     color: var(--muted)
 }
 
+..w-finances {
+    --tc: var(--c1)
+}
+
 .w-budget {
     --tc: var(--c2)
 }
