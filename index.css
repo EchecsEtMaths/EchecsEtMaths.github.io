@@ -73,7 +73,7 @@ body {
     color: var(--muted)
 }
 
-..w-finances {
+.w-finances {
     --tc: var(--c2)
 }
 
